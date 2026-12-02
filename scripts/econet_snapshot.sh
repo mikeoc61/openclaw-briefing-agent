@@ -55,11 +55,14 @@ if not isinstance(doc, list):
     sys.exit(1)
 
 states = {}
+attributes = {}
 for item in doc:
     if isinstance(item, dict):
         entity = item.get("entity_id")
         if isinstance(entity, str):
             states[entity] = item.get("state")
+            attrs = item.get("attributes")
+            attributes[entity] = attrs if isinstance(attrs, dict) else {}
 
 MISSING = ("", "unavailable", "unknown")
 found = []
@@ -83,8 +86,38 @@ def with_unit(val, unit):
     return f"{val}{unit}" if NUMERIC.match(val) else val
 
 
+AWAY_ON = ("on", "true", "away", "vacation")
+AWAY_OFF = ("off", "false", "home")
+
+
+def occupancy(entity):
+    """Home vs away, from the away_mode attribute of the water_heater entity.
+
+    EcoNet carries a single @AWAY flag, which Home Assistant surfaces as
+    away_mode on the water_heater entity rather than as an operation mode or
+    an entity of its own -- the integration deliberately drops VACATION from
+    operation_list. So a vacation schedule and a hand-set Away are the same
+    flag here and cannot be told apart; report both as away. Returns "" when
+    the attribute is absent, which is what a unit without away support looks
+    like.
+    """
+    val = attributes.get(entity, {}).get("away_mode")
+    if isinstance(val, bool):
+        return "away" if val else "home"
+    if not isinstance(val, str):
+        return ""
+    val = val.strip().lower()
+    if val in AWAY_ON:
+        return "away"
+    if val in AWAY_OFF:
+        return "home"
+    return ""
+
+
 SENSOR = "sensor.heat_pump_water_heater_"
-mode          = get("water_heater.heat_pump_water_heater", "unknown")
+WATER_HEATER = "water_heater.heat_pump_water_heater"
+mode          = get(WATER_HEATER, "unknown")
+occupied      = occupancy(WATER_HEATER)
 running       = get("binary_sensor.heat_pump_water_heater_running")
 running_state = get(SENSOR + "running_state", "")
 available_hot = get(SENSOR + "available_hot_water")
@@ -108,18 +141,33 @@ try:
 except ValueError:
     alert_int = 0
 
+# Away/vacation holds the tank well below the normal setpoint, so it matters
+# most on the morning it is on while the house is occupied.
+if occupied == "away":
+    occupancy_part = ", away/vacation mode ON"
+    away_note = (
+        " Away/vacation mode is on: the tank will coast instead of holding"
+        " its setpoint, so turn it off in the EcoNet app if anyone is home."
+    )
+elif occupied == "home":
+    occupancy_part = ", home (not away)"
+    away_note = ""
+else:
+    occupancy_part = ""
+    away_note = ""
+
 if alert_int > 0:
     alert_note = f" ⚠️ {alert_int} active alert(s) — check EcoNet app; reported data may be incomplete."
 else:
     alert_note = ""
 
 summary = (
-    f"Heat Pump Water Heater: Mode {mode}, "
+    f"Heat Pump Water Heater: Mode {mode}{occupancy_part}, "
     f"running {running}{running_part}, "
     f"{with_unit(available_hot, '%')} hot water available. "
     f"Power today: {with_unit(power_today, ' kWh')}. "
     f"Health: compressor {with_unit(compressor, '%')}, tank {with_unit(tank, '%')}."
-    f"{alert_note}"
+    f"{away_note}{alert_note}"
 )
 
 print(summary)
