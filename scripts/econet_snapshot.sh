@@ -141,13 +141,14 @@ try:
 except ValueError:
     alert_int = 0
 
-# Away/vacation holds the tank well below the normal setpoint, so it matters
-# most on the morning it is on while the house is occupied.
+# Away/vacation is normally deliberate -- it goes on by hand before a trip --
+# so this is a reminder, not a fault. The morning it matters is the one after
+# the trip ends, when the flag is still on and nobody expects a cold tank.
 if occupied == "away":
     occupancy_part = ", away/vacation mode ON"
     away_note = (
-        " Away/vacation mode is on: the tank will coast instead of holding"
-        " its setpoint, so turn it off in the EcoNet app if anyone is home."
+        " Away/vacation mode is on, so the tank will coast instead of holding"
+        " its setpoint — switch it off in the EcoNet app once you are home."
     )
 elif occupied == "home":
     occupancy_part = ", home (not away)"

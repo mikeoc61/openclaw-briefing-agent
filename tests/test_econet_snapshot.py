@@ -4,7 +4,7 @@ EcoNet keeps away/vacation in a single @AWAY flag that Home Assistant hangs
 off the water_heater entity as an away_mode *attribute* -- not a state, not an
 entity of its own -- so it is the one field in this collector that comes from
 somewhere other than the entity states map, and the easiest one to drop again
-by accident.  A tank quietly coasting in away mode while the house is occupied
+by accident.  A tank quietly coasting in away mode after a trip ends
 looks like healthy "eco" in the brief, which is exactly the failure these
 tests exist to prevent.
 
@@ -86,10 +86,13 @@ def test_away_mode_on_is_named_in_the_summary(run):
 
 
 def test_away_mode_on_says_what_to_do_about_it(run):
-    # The whole point of surfacing it: "eco" alone reads as healthy.
+    # Away is deliberate, so the note reads as a reminder for the morning
+    # after a trip rather than as a fault: "eco" alone reads as healthy and
+    # says nothing about a tank still coasting once the house is occupied.
     line = run(states(away="on"))
 
     assert "Away/vacation mode is on" in line
+    assert "once you are home" in line
     assert "EcoNet app" in line
 
 
