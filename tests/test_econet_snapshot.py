@@ -25,9 +25,16 @@ WATER_HEATER = "water_heater.heat_pump_water_heater"
 SENSOR = "sensor.heat_pump_water_heater_"
 
 
-def states(away=..., mode="eco"):
-    """A believable /api/states body; `away` omitted means no away_mode key."""
-    attributes = {"operation_mode": mode, "temperature": 120}
+def states(away=..., mode="eco", temp=..., bounds=(110, 140)):
+    """A believable /api/states body.
+
+    `away` or `temp` omitted means the key is absent altogether, which is how
+    an unsupported feature and a null between cloud polls both arrive.
+    """
+    attributes = {"operation_mode": mode}
+    if bounds is not None:
+        attributes["min_temp"], attributes["max_temp"] = bounds
+    attributes["temperature"] = 120 if temp is ... else temp
     if away is not ...:
         attributes["away_mode"] = away
     return [
@@ -117,7 +124,7 @@ def test_missing_away_attribute_is_left_out_rather_than_guessed(run):
     line = run(states(away=...))
 
     assert "away" not in line.lower()
-    assert "Mode eco, running off" in line
+    assert "Mode eco, set to 120°F, running off" in line
 
 
 def test_unrecognised_away_value_is_left_out(run):
@@ -127,11 +134,45 @@ def test_unrecognised_away_value_is_left_out(run):
     assert "home (not away)" not in line
 
 
+def test_the_target_setpoint_is_reported_with_its_unit(run):
+    assert "set to 120°F" in run(states(away="off"))
+
+
+def test_a_celsius_instance_is_not_labelled_fahrenheit(run):
+    """No unit_of_measurement on a water_heater entity, so the scale is read
+    off the setpoint bounds: a tank maxes out near 60 in Celsius."""
+    line = run(states(away="off", temp=49, bounds=(40, 60)))
+
+    assert "set to 49°C" in line
+    assert "°F" not in line
+
+
+def test_a_whole_setpoint_keeps_no_decimal(run):
+    line = run(states(away="off", temp=120.0))
+
+    assert "set to 120°F" in line
+    assert "120.0" not in line
+
+
+def test_a_fractional_setpoint_keeps_its_decimal(run):
+    assert "set to 122.5°F" in run(states(away="off", temp=122.5))
+
+
+def test_a_missing_setpoint_is_dashed_rather_than_invented(run):
+    # EcoNet reports null between cloud polls; 0°F would read as a fault.
+    assert "set to —," in run(states(away="off", temp=None))
+
+    # Absent key, not just a null one.
+    doc = states(away="off")
+    del doc[0]["attributes"]["temperature"]
+    assert "set to —," in run(doc)
+
+
 def test_the_rest_of_the_section_is_unchanged(run):
     line = run(states(away="off"))
 
     assert line == (
-        "Heat Pump Water Heater: Mode eco, home (not away), running off, "
-        "66% hot water available. Power today: 0.1 kWh. "
+        "Heat Pump Water Heater: Mode eco, home (not away), set to 120°F, "
+        "running off, 66% hot water available. Power today: 0.1 kWh. "
         "Health: compressor 100%, tank 100%."
     )

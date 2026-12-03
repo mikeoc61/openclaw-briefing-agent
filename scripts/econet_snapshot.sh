@@ -114,10 +114,34 @@ def occupancy(entity):
     return ""
 
 
+def target_temp(entity):
+    """Setpoint with a unit, from the water_heater entity's attributes.
+
+    water_heater entities carry no unit_of_measurement -- Home Assistant's
+    frontend renders the number in whatever unit system the instance is
+    configured for -- so rather than spend a second request on /api/config,
+    read the scale off the setpoint's own bounds: a tank tops out near 140 in
+    Fahrenheit and near 60 in Celsius, so anything from 100 up is Fahrenheit.
+    Returns "—" when the attribute is absent or null, which is what EcoNet
+    reports between cloud polls.
+    """
+    attrs = attributes.get(entity, {})
+    val = attrs.get("temperature")
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return "—"
+    scale = [v for v in (val, attrs.get("min_temp"), attrs.get("max_temp"))
+             if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    unit = "°F" if max(scale) >= 100 else "°C"
+    # 120.0 is a setpoint of 120; keep the decimal only when it carries one.
+    shown = int(val) if float(val).is_integer() else round(float(val), 1)
+    return f"{shown}{unit}"
+
+
 SENSOR = "sensor.heat_pump_water_heater_"
 WATER_HEATER = "water_heater.heat_pump_water_heater"
 mode          = get(WATER_HEATER, "unknown")
 occupied      = occupancy(WATER_HEATER)
+target        = target_temp(WATER_HEATER)
 running       = get("binary_sensor.heat_pump_water_heater_running")
 running_state = get(SENSOR + "running_state", "")
 available_hot = get(SENSOR + "available_hot_water")
@@ -164,6 +188,7 @@ else:
 
 summary = (
     f"Heat Pump Water Heater: Mode {mode}{occupancy_part}, "
+    f"set to {target}, "
     f"running {running}{running_part}, "
     f"{with_unit(available_hot, '%')} hot water available. "
     f"Power today: {with_unit(power_today, ' kWh')}. "
